@@ -16,6 +16,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
 from ru_parse import parse_one  # noqa: E402
+from fz_exclusions import classify  # noqa: E402
 
 
 def main():
@@ -25,8 +26,16 @@ def main():
     ap.add_argument("--to", dest="y1", type=int, default=2026)
     ap.add_argument("--skip", type=int, default=0)
     ap.add_argument("--limit", type=int, default=60)
+    ap.add_argument("--only", choices=["all", "substantive", "amending", "ratification", "budget", "election", "repeal-list"], default="all")
     args = ap.parse_args()
     rows = json.loads((ROOT / "data" / "fz_manifest.json").read_text(encoding="utf-8"))
+    excl_path = ROOT / "data" / "excluded.jsonl"
+    excluded = set()
+    if excl_path.exists():
+        excluded = {json.loads(l)["act_id"] for l in open(excl_path, encoding="utf-8")}
+    rows = [r for r in rows if r["act_id"] not in excluded]
+    if args.only != "all":
+        rows = [r for r in rows if classify(r.get("name")) == args.only]
     if args.year:
         rows = [r for r in rows if r["date"].endswith(f".{args.year}")]
     else:

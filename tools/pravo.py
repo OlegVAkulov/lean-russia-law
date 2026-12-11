@@ -52,11 +52,31 @@ IPS = "http://ips.pravo.gov.ru"
 UA = {"User-Agent": "lean-russia-law/0.1 (pravo.gov.ru direct client; structure/quotes only)"}
 
 
+def _request(req):
+    """One polite request with retries on transient portal 502/503/429."""
+    last = None
+    for attempt in range(3):
+        try:
+            with urllib.request.urlopen(req, timeout=40) as r:
+                return r.read()
+        except urllib.error.HTTPError as e:
+            last = e
+            if e.code not in (429, 500, 502, 503) or attempt == 2:
+                raise
+            time.sleep(1.5 * (attempt + 1))
+        except urllib.error.URLError as e:
+            last = e
+            if attempt == 2:
+                raise
+            time.sleep(1.5 * (attempt + 1))
+    raise last  # unreachable
+
+
 def _get(url: str):
     req = urllib.request.Request(url, headers=UA)
-    with urllib.request.urlopen(req, timeout=40) as r:
-        return r.read()
+    data = _request(req)
     time.sleep(0.05)
+    return data
 
 
 def _get_json(url: str):
@@ -67,8 +87,7 @@ def _post_form(url: str, params: dict):
     body = urllib.parse.urlencode(params).encode("utf-8")
     req = urllib.request.Request(url, data=body, method="POST",
                                  headers={**UA, "Content-Type": "application/x-www-form-urlencoded"})
-    with urllib.request.urlopen(req, timeout=40) as r:
-        return json.loads(r.read().decode("utf-8", "replace"))
+    return json.loads(_request(req).decode("utf-8", "replace"))
 
 
 # --- publication.pravo.gov.ru -------------------------------------------------
