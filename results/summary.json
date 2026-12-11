@@ -1,21 +1,44 @@
 {
- "faults": 210,
+ "faults": 1652,
  "by_kind": {
-  "punctuation": 1,
-  "refToInactive": 13,
-  "danglingRef": 196
+  "punctuation": 101,
+  "designationGap": 2,
+  "duplicateDesignation": 5,
+  "danglingRef": 1297,
+  "refToInactive": 244,
+  "wrongReference": 3
  },
  "by_family": {
-  "wording": 1,
-  "reference": 209
+  "wording": 101,
+  "numbering": 7,
+  "reference": 1544
  },
  "refs": {
   "konstitutsiya": 32,
+  "gk": 2145,
+  "nk": 7919,
   "tk": 479,
+  "uk": 1393,
+  "upk": 1657,
+  "uik": 276,
+  "gpk": 439,
+  "apk": 493,
+  "kas": 587,
+  "koap": 6499,
+  "bk": 956,
+  "zhk": 651,
+  "zk": 737,
+  "vk": 105,
+  "lk": 723,
+  "grk": 1346,
+  "sk": 188,
+  "voz": 224,
+  "ktm": 518,
+  "kvvt": 190,
   "fz206": 51,
   "fz29": 20,
   "fz311": 67
  },
- "candidates": 86,
- "excluded_dead_src_refs": 15
+ "candidates": 715,
+ "excluded_dead_src_refs": 77
 }

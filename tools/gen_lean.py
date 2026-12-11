@@ -35,7 +35,26 @@ CHUNK = 80
 
 ACTS = {  # act_id -> (Pascal module name, citation name in genitive)
     "konstitutsiya": ("Konstitutsiya", "Конституции Российской Федерации"),
+    "gk": ("Gk", "Гражданского кодекса Российской Федерации"),
+    "nk": ("Nk", "Налогового кодекса Российской Федерации"),
     "tk": ("Tk", "Трудового кодекса Российской Федерации"),
+    "uk": ("Uk", "Уголовного кодекса Российской Федерации"),
+    "upk": ("Upk", "Уголовно-процессуального кодекса Российской Федерации"),
+    "uik": ("Uik", "Уголовно-исполнительного кодекса Российской Федерации"),
+    "gpk": ("Gpk", "Гражданского процессуального кодекса Российской Федерации"),
+    "apk": ("Apk", "Арбитражного процессуального кодекса Российской Федерации"),
+    "kas": ("Kas", "Кодекса административного судопроизводства Российской Федерации"),
+    "koap": ("Koap", "Кодекса Российской Федерации об административных правонарушениях"),
+    "bk": ("Bk", "Бюджетного кодекса Российской Федерации"),
+    "zhk": ("Zhk", "Жилищного кодекса Российской Федерации"),
+    "zk": ("Zk", "Земельного кодекса Российской Федерации"),
+    "vk": ("Vk", "Водного кодекса Российской Федерации"),
+    "lk": ("Lk", "Лесного кодекса Российской Федерации"),
+    "grk": ("Grk", "Градостроительного кодекса Российской Федерации"),
+    "sk": ("Sk", "Семейного кодекса Российской Федерации"),
+    "voz": ("Voz", "Воздушного кодекса Российской Федерации"),
+    "ktm": ("Ktm", "Кодекса торгового мореплавания Российской Федерации"),
+    "kvvt": ("Kvvt", "Кодекса внутреннего водного транспорта Российской Федерации"),
     "fz206": ("Fz206", "Федерального закона «О карантине растений»"),
     "fz29": ("Fz29", "Федерального закона «О качестве и безопасности пищевых продуктов»"),
     "fz311": ("Fz311", "Федерального закона «О таможенном регулировании в Российской Федерации»"),
@@ -270,8 +289,9 @@ class Gen:
         letters = "абвгдежзиклмнопрстуфхцчшщэюя"
         for parent, kids in by_parent.items():
             plains = [(s, s["desig"]) for s in kids if re.fullmatch(r"\d+", s["desig"])]
+            present = {d for _, d in plains}
             for (sa, da), (sb, db) in zip(plains, plains[1:]):
-                if int(db) - int(da) > 1:
+                if int(db) - int(da) > 1 and str(int(da) + 1) not in present:
                     miss = str(int(da) + 1)
                     before = f"{parent}/{da}" if parent else da
                     after = f"{parent}/{db}" if parent else db
@@ -281,8 +301,9 @@ class Gen:
                                    f".gap {self.sec_name(act, art['num'])} {lean_str(before)} {lean_str(skipped)} {lean_str(after)}",
                                    explanation=f"в последовательности пропущено обозначение «{miss}» (после «{da}» идёт «{db}»)")
             lets = [(s, s["desig"]) for s in kids if len(s["desig"]) == 1 and s["desig"] in letters]
+            present_l = {d for _, d in lets}
             for (sa, da), (sb, db) in zip(lets, lets[1:]):
-                if letters.index(db) - letters.index(da) > 1:
+                if letters.index(db) - letters.index(da) > 1 and letters[letters.index(da) + 1] not in present_l:
                     miss = letters[letters.index(da) + 1]
                     before = f"{parent}/{da}" if parent else da
                     after = f"{parent}/{db}" if parent else db

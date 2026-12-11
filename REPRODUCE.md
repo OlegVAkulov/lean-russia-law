@@ -29,17 +29,23 @@ GET  /api/ips/legislation/documenttext?hash=…&rdk=…   # HTML действу�
 возвращается в память и не пишется на диск — в build остаются только производные
 структура, абзацы для генерации и хэши; `build/` в `.gitignore`).
 
-## 2. Пилот: четыре акта
+## 2. Корпус: Конституция, все кодексы, пилотные ФЗ
 
 ```
 python tools/ru_parse.py konstitutsiya constitution - -                                       build/konstitutsiya.jsonl
-python tools/ru_parse.py tk    197-ФЗ 30.12.2001 "Трудовой кодекс"                         build/tk.jsonl
+python tools/ru_parse.py --manifest data/codes_manifest.json   # все кодексы (ГК/НК по частям)
 python tools/ru_parse.py fz206 206-ФЗ 21.07.2014 "О карантине растений"                    build/fz206.jsonl
 python tools/ru_parse.py fz29  29-ФЗ  02.01.2000 "О качестве и безопасности пищевых продуктов" build/fz29.jsonl
 python tools/ru_parse.py fz311 311-ФЗ 27.11.2010 "О таможенном регулировании в Российской Федерации" build/fz311.jsonl
-python tools/gen_lean.py build/tk.jsonl build/fz206.jsonl build/fz29.jsonl build/fz311.jsonl
+python tools/gen_lean.py build/*.jsonl   # (явный список файлов — в README/коммите сборки)
+python tools/export_site.py
 lake build
 ```
+
+Манифест кодексов (`data/codes_manifest.json`) — реквизиты (номер, дата) каждого
+акта; пакетный режим пропускает уже собранные файлы в `build/`. У БК актуальная
+редакция портала пуста — парсер откатывается к последней содержательной и пишет
+это в `build/`-метаданные (`note:` в логе).
 
 `ru_parse.py` читает редакцию с портала в память: абзацы HTML, юниты оглавления
 (`document_content`: статья/часть/пункт/подпункт/абзац с `state`), редакторские

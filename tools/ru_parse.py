@@ -40,7 +40,9 @@ def strip_sup(s: str) -> str:
     """'Статья 19<sup>1</sup>' / 'пункт 7<sup>1</sup>' -> 'Статья 19.1' / 'пункт 7.1'
     (inserted articles/points are cited 19.1, 7.1), then strip remaining tags."""
     s = re.sub(r"<sup>\s*([0-9]+(?:-[0-9]+)?)\s*</sup>", r".\1", s or "", flags=re.I)
+    s = re.sub(r"<sup>\s*([0-9]+(?:-[0-9]+)?)", r".\1", s, flags=re.I)  # unclosed <sup> in some portal captions
     s = re.sub(r'<span[^>]*class="[^"]*\bW9\b[^"]*"[^>]*>\s*([0-9]+(?:-[0-9]+)?)\s*</span>', r".\1", s, flags=re.I)
+    s = re.sub(r'<span[^>]*class="[^"]*\bW9\b[^"]*"[^>]*>\s*([0-9]+(?:-[0-9]+)?)', r".\1", s, flags=re.I)
     s = re.sub(r"<[^>]+>", "", s)
     return html_lib.unescape(s)
 
@@ -119,7 +121,7 @@ def parse_paras(html: str):
     return out, order
 
 
-ARTICLE_RE = re.compile(r"^Статья\s+([0-9]+(?:\.[0-9]+(?:-[0-9]+)?|[⁰¹²³⁴⁵⁶⁷⁸⁹]+)?)\b\s*\.?\s*(.*)$")
+ARTICLE_RE = re.compile(r"^Статья\s+([0-9]+(?:\.[0-9]+)*(?:-[0-9]+)?|[0-9]+[⁰¹²³⁴⁵⁶⁷⁸⁹]+)\b\s*\.?\s*(.*)$")
 REPEALED_RE = re.compile(r"утратила силу|утратил силу|признана утратившей силу", re.I)
 
 
@@ -141,17 +143,62 @@ def desig_of(unit_kind: str, caption: str) -> str:
     return clean(cap)
 
 
-def build_act(act_id: str, doc: dict, card: dict, html: str, units: list) -> dict:
+def synthesize_units(paras, order):
+    """Fallback when the portal returns no unit tree (e.g. Бюджетный кодекс):
+    статья headings and часть/пункт/подпункт starts from paragraph text itself."""
+    units, in_art, in_part = [], False, False
+    for pid in order:
+        t = paras[pid]["text"]
+        if not t:
+            continue
+        if "H" in paras[pid].get("cls", "").split() or re.match(r"^Статья\s+\d", t):
+            units.append({"unit": "статья", "lvl": 3, "caption": t, "np": pid, "state": 0})
+            in_art, in_part = True, False
+            continue
+        if not in_art:
+            continue
+        m = re.match(r"^(\d+(?:\.\d+)?)\.\s+[А-ЯA-Z(]", t)
+        if m:
+            units.append({"unit": "часть", "lvl": 4, "caption": f"Часть {m.group(1)}", "np": pid, "state": 0})
+            in_part = True
+            continue
+        m = re.match(r"^(\d+(?:\.\d+)?)\)\s", t)
+        if m:
+            units.append({"unit": "пункт", "lvl": 5 if in_part else 4,
+                          "caption": f"Пункт {m.group(1)}", "np": pid, "state": 0})
+            continue
+        m = re.match(r"^([а-яёa-z])\)\s", t)
+        if m:
+            units.append({"unit": "подпункт", "lvl": 6, "caption": f'Подпункт "{m.group(1)}"', "np": pid, "state": 0})
+    return units
+
+
+def build_act(act_id: str, doc: dict, card: dict, html: str, units: list, rdk_override=None) -> dict:
     paras, order = parse_paras(html)
+    had_units = bool(units)
+    if not units:
+        units = synthesize_units(paras, order)
+    # portal unit trees sometimes repeat blocks (seen on КоАП): dedupe by (np, kind, caption)
+    _seen, _dedup = set(), []
+    for _u in units:
+        _k = (_u.get("np"), _u.get("unit"), _u.get("caption"))
+        if _k in _seen:
+            continue
+        _seen.add(_k)
+        _dedup.append(_u)
+    units = _dedup
     idx = {pid: i for i, pid in enumerate(order)}
-    rdk = card.get("actualrdk")
+    rdk = rdk_override if rdk_override is not None else card.get("actualrdk")
     meta = {"hash": doc["hash"], "rdk": rdk, "nd": doc.get("nd"),
             "url": ips_url(doc["hash"], rdk),
             "html_sha256": hashlib.sha256(html.encode("utf-8")).hexdigest(),
             "text_sha256": hashlib.sha256("\n".join(paras[p]["text"] for p in order).encode("utf-8")).hexdigest(),
+            "units": "portal" if had_units else "synthesized-from-text",
             "card_url": f"http://ips.pravo.gov.ru/api/ips/legislation/document_card.json?hash={doc['hash']}"}
     articles = []
-    art_units = [u for u in units if u.get("unit") == "статья"]
+    # unit order in the portal tree is not always document order (КоАП): sort by paragraph position
+    by_pos = lambda u: idx.get(u.get("np"), 10 ** 9)  # noqa: E731
+    art_units = sorted((u for u in units if u.get("unit") == "статья"), key=by_pos)
     for ai, au in enumerate(art_units):
         cap = clean(strip_sup(au.get("caption", "")))
         m = ARTICLE_RE.match(cap)
@@ -174,7 +221,7 @@ def build_act(act_id: str, doc: dict, card: dict, html: str, units: list) -> dic
         # subdivisions: units strictly inside this article span, by paragraph position
         subs = []
         stack = []  # (lvl, path)
-        for u in units:
+        for u in sorted(units, key=by_pos):
             if u.get("unit") == "статья":
                 continue
             ui = idx.get(u.get("np"))
@@ -214,26 +261,45 @@ def build_act(act_id: str, doc: dict, card: dict, html: str, units: list) -> dic
             "unit_kinds": dict(Counter(u.get("unit") for u in units))}
 
 
-def main():
-    # python tools/ru_parse.py <act_id> <number_eq> <date dd.mm.yyyy> <name-part> <out.jsonl>
-    # python tools/ru_parse.py konstitutsiya constitution - - build/konstitutsiya.jsonl
-    act_id, number, date, name_part, out = sys.argv[1:6]
+def find_doc(act_id, number, date, name_part):
     if act_id == "konstitutsiya":
         cands = [d for d in ips_search_smart("Конституция Российской Федерации")
                  if d.get("docdate") == "12.12.1993" and (d.get("name") or "").startswith("Конституция")]
         if not cands:
             raise SystemExit("constitution not found via ips smart search")
-        doc = cands[0]
-    else:
-        found = ips_find(number, date, name_part)
-        if not found:
-            raise SystemExit(f"not found: {number} {date} {name_part}")
-        doc = found[0]
+        return cands[0]
+    found = ips_find(number, date if date != "-" else None, name_part if name_part not in ("-", "") else None)
+    if not found:
+        raise SystemExit(f"not found: {number} {date} {name_part}")
+    return found[0]
+
+
+def parse_one(act_id, number, date, name_part, out, quiet=False):
+    doc = find_doc(act_id, number, date, name_part)
     card = ips_card(hash_=doc["hash"])
     rdk = card.get("actualrdk")
     units = ips_content(doc["hash"], rdk)
     html, _j = ips_text(doc["hash"], rdk)
-    built = build_act(act_id, doc, card, html, units)
+    if not html.strip():
+        # portal quirk (seen on Бюджетный кодекс): actualrdk points at an empty
+        # future edition. Fall back to the latest contentful redaction by date.
+        def odate_key(r):
+            d = r.get("odate") or ""
+            try:
+                dd, mm, yy = d.split(".")
+                return (int(yy), int(mm), int(dd))
+            except Exception:
+                return (0, 0, 0)
+        cands = sorted((r for r in (card.get("redactions") or []) if r.get("hascontent")),
+                       key=odate_key, reverse=True)
+        for cand in cands[:5]:
+            u2 = ips_content(doc["hash"], cand["id"])
+            h2, _ = ips_text(doc["hash"], cand["id"])
+            if h2.strip():
+                print(f"  note: {act_id} actualrdk={rdk} empty; using contentful rdk={cand['id']} ({cand.get('odate')})")
+                rdk, units, html = cand["id"], u2, h2
+                break
+    built = build_act(act_id, doc, card, html, units, rdk_override=rdk)
     outp = Path(out)
     outp.parent.mkdir(parents=True, exist_ok=True)
     with open(outp, "w", encoding="utf-8") as f:
@@ -243,17 +309,32 @@ def main():
             rec["paras"] = {pid: built["paras"][pid] for pid in a["span"]}
             f.write(json.dumps(rec, ensure_ascii=False) + "\n")
     n_subs = sum(len(a["subs"]) for a in built["articles"])
-    print("act:", card.get("name"))
-    print("articles:", len(built["articles"]), "subdivisions:", n_subs,
-          "statuses:", dict(Counter(a["status"] for a in built["articles"])))
-    print("unit kinds:", built["unit_kinds"])
-    print("html sha256:", built["meta"]["html_sha256"], "rdk:", rdk)
-    print("source:", built["meta"]["url"])
-    for a in built["articles"][:2]:
-        print(" sample:", a["num"], a["title"][:60], "subs:", [s["path"] for s in a["subs"]][:8])
-    a81 = [a for a in built["articles"] if a["num"] == "81"]
-    if a81:
-        print("Статья 81 subs:", [s["path"] for s in a81[0]["subs"]][:24])
+    if not quiet:
+        print("act:", card.get("name"))
+        print("articles:", len(built["articles"]), "subdivisions:", n_subs,
+              "statuses:", dict(Counter(a["status"] for a in built["articles"])))
+        print("unit kinds:", built["unit_kinds"])
+        print("html sha256:", built["meta"]["html_sha256"], "rdk:", rdk)
+        print("source:", built["meta"]["url"])
+    return {"act": act_id, "name": card.get("name"), "articles": len(built["articles"]),
+            "subs": n_subs, "rdk": rdk, "out": str(outp)}
+
+
+def main():
+    # python tools/ru_parse.py <act_id> <number_eq> <date dd.mm.yyyy> <name-part> <out.jsonl>
+    # python tools/ru_parse.py konstitutsiya constitution - - build/konstitutsiya.jsonl
+    # python tools/ru_parse.py --manifest data/codes_manifest.json   (batch, polite sequential)
+    if len(sys.argv) > 1 and sys.argv[1] == "--manifest":
+        entries = json.loads(Path(sys.argv[2]).read_text(encoding="utf-8"))
+        for e in entries:
+            if Path(e["out"]).exists() and Path(e["out"]).stat().st_size > 0:
+                print(f"{e['act']:14s} skip (exists {e['out']})", flush=True)
+                continue
+            r = parse_one(e["act"], e["number"], e["date"], e.get("name", ""), e["out"], quiet=True)
+            print(f"{r['act']:14s} {r['name'][:52]:54s} rdk={r['rdk']} articles={r['articles']} subs={r['subs']}", flush=True)
+        return
+    act_id, number, date, name_part, out = sys.argv[1:6]
+    parse_one(act_id, number, date, name_part, out)
 
 
 if __name__ == "__main__":

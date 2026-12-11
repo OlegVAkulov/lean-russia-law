@@ -32,7 +32,9 @@ from ru_refs import extract, resolve  # noqa: E402
 
 ALIASES = {
     "тк": "tk", "трудовой": "tk", "гк": "gk", "нк": "nk", "ук": "uk", "упк": "upk",
-    "коап": "koap", "конституция": "konstitutsiya",
+    "уик": "uik", "гпк": "gpk", "апк": "apk", "кас": "kas", "коап": "koap",
+    "бк": "bk", "жк": "zhk", "зк": "zk", "вк": "vk", "лк": "lk", "грк": "grk", "ск": "sk",
+    "конституция": "konstitutsiya",
 }
 
 
