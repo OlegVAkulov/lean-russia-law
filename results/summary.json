@@ -1,0 +1,21 @@
+{
+ "faults": 210,
+ "by_kind": {
+  "punctuation": 1,
+  "refToInactive": 13,
+  "danglingRef": 196
+ },
+ "by_family": {
+  "wording": 1,
+  "reference": 209
+ },
+ "refs": {
+  "konstitutsiya": 32,
+  "tk": 479,
+  "fz206": 51,
+  "fz29": 20,
+  "fz311": 67
+ },
+ "candidates": 86,
+ "excluded_dead_src_refs": 15
+}

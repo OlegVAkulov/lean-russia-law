@@ -1,0 +1,5 @@
+name = "RuLaw"
+defaultTargets = ["RuLaw"]
+
+[[lean_lib]]
+name = "RuLaw"
