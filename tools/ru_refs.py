@@ -201,12 +201,13 @@ def expand_arts(text: str, m):
     return arts
 
 
-def extract(article: dict):
-    """Raw refs in one article: [{src_path, num, parts:[..], pts:[..], sub, act, how, words, pid}]"""
+def extract(article: dict, skip_first: bool = True):
+    """Raw refs in one article: [{src_path, num, parts:[..], pts:[..], sub, act, how, words, pid}]
+    skip_first: drop paragraph 0 (the article heading) — drafts pass False."""
     out = []
     span = article["span"]
     for pi, pid in enumerate(span):
-        if pi == 0:
+        if pi == 0 and skip_first:
             continue  # heading paragraph
         text = article["paras"][pid]["text"]
         if not text:

@@ -161,7 +161,8 @@ class Gen:
         self.corpus = corpus
         self.faults = []       # dicts for results + lean emission
         self.candidates = []
-        self.refs = {}         # act_id -> list of (src art, src path, dst act, dst art, dst path)
+        self.refs = {}         # act_id -> list of (src art, src path, dst act, dst art, dst path, words)
+        self.refs_uniq = {}
         self.excluded_dead = 0
 
     # ---------- structure ----------
@@ -325,7 +326,7 @@ class Gen:
                 continue
             dst_act, dst_num, dpath = data.get("dst_act", act), data.get("dst_num") or raw["art"], data.get("path", "")
             if cls == "ref":
-                self.refs.setdefault(act, []).append((art, spath, dst_act, self.corpus[dst_act][dst_num], dpath))
+                self.refs.setdefault(act, []).append((art, spath, dst_act, self.corpus[dst_act][dst_num], dpath, raw["words"]))
             elif cls == "candidate":
                 self.candidates.append({"src_act": act, "src_num": art["num"], "src_path": spath,
                                         "words": raw["words"], "reason": data.get("reason", ""), "match": raw["match"]})
@@ -368,26 +369,23 @@ class Gen:
         refs = self.refs.get(act, [])
         seen, uniq = set(), []
         for r in refs:
-            sa, sp, da, dart, dp = r
+            sa, sp, da, dart, dp, _w = r
             key = (sa["num"], sp, da, dart["num"], dp)
             if key not in seen:
                 seen.add(key)
                 uniq.append(r)
-        imports = set()
-        for sa, sp, da, dart, dp in uniq:
-            imports.add(f"import RuLaw.Structure.{ACTS[act][0]}")
-            imports.add(f"import RuLaw.Structure.{ACTS[da][0]}")
+        self.refs_uniq[act] = uniq
         # chunk imports per article
         def chunk_import(a_id, num):
             arts = self.sorted_arts[a_id]
             idx = [a["num"] for a in arts].index(num)
             return f"RuLaw.Structure.{ACTS[a_id][0]}.S{idx // CHUNK}"
-        imps = sorted({f"import {chunk_import(act, sa['num'])}" for sa, sp, da, dart, dp in uniq} |
-                      {f"import {chunk_import(da, dart['num'])}" for sa, sp, da, dart, dp in uniq})
+        imps = sorted({f"import {chunk_import(act, sa['num'])}" for sa, sp, da, dart, dp, _w in uniq} |
+                      {f"import {chunk_import(da, dart['num'])}" for sa, sp, da, dart, dp, _w in uniq})
         lines = ["import RuLaw.Kernel.Basic"] + imps + ["", "namespace RuLaw", "open RuLaw", "",
                  "/-- Every resolved cross-reference of this act: each names a provision in force. -/",
                  f"noncomputable def refs_{act} : List Ref := [" +
-                 ", ".join(f"⟨{self.loc(act, sa, sp)}, {self.loc(da, dart, dp)}⟩" for sa, sp, da, dart, dp in uniq) + "]",
+                 ", ".join(f"⟨{self.loc(act, sa, sp)}, {self.loc(da, dart, dp)}⟩" for sa, sp, da, dart, dp, _w in uniq) + "]",
                  f"theorem refs_{act}_ok : refs_{act}.all Ref.ok = true := by decide +kernel", "", "end RuLaw"]
         mod = ACTS[act][0]
         p = ROOT / "RuLaw" / "Refs" / f"{mod}.lean"
@@ -436,6 +434,40 @@ class Gen:
         p.parent.mkdir(parents=True, exist_ok=True)
         p.write_text("\n".join(lines) + "\n", encoding="utf-8")
         return len(fs)
+
+    def write_data(self):
+        """Machine-readable graph in data/ (committed): every provision and every
+        proved reference — ids, kinds, statuses, citations, official URLs, and the
+        short quoting sentence for a reference. No law corpus: derived structure only,
+        the same level of quotation as results/faults words."""
+        d = ROOT / "data"
+        d.mkdir(parents=True, exist_ok=True)
+        nprov = 0
+        with open(d / "provisions.jsonl", "w", encoding="utf-8") as fh:
+            for act, arts in self.corpus.items():
+                for art in arts.values():
+                    fh.write(json.dumps({
+                        "id": prov_id(act, art["num"], ""), "act": act, "num": art["num"], "path": "",
+                        "kind": "статья", "status": art["status"],
+                        "citation": citation(act, {**art, "_path": ""}),
+                        "official_url": art["source"]["url"]}, ensure_ascii=False) + "\n")
+                    nprov += 1
+                    for s in art["subs"]:
+                        fh.write(json.dumps({
+                            "id": prov_id(act, art["num"], s["path"]), "act": act, "num": art["num"],
+                            "path": s["path"], "kind": s["kind"], "desig": s["desig"], "status": s["status"],
+                            "citation": citation(act, {**art, "_path": s["path"]}),
+                            "official_url": art["source"]["url"]}, ensure_ascii=False) + "\n")
+                        nprov += 1
+        nrefs = 0
+        with open(d / "refs.jsonl", "w", encoding="utf-8") as fh:
+            for act, uniq in self.refs_uniq.items():
+                for sa, sp, da, dart, dp, w in uniq:
+                    fh.write(json.dumps({
+                        "src": prov_id(act, sa["num"], sp), "dst": prov_id(da, dart["num"], dp),
+                        "words": w}, ensure_ascii=False) + "\n")
+                    nrefs += 1
+        return {"provisions": nprov, "refs": nrefs}
 
     def write_results(self):
         res = ROOT / "results"
@@ -500,6 +532,7 @@ def main():
         agg.append(f"import RuLaw.Faults.{mod}")
     (ROOT / "RuLaw.lean").write_text("\n".join(agg) + "\n", encoding="utf-8")
     s = gen.write_results()
+    s["data"] = gen.write_data()
     print(json.dumps(s, ensure_ascii=False, indent=1))
 
 

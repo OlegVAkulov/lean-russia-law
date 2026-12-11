@@ -54,6 +54,14 @@
 (lean-us-law, CC0); остальное генерируется `tools/` из pravo.gov.ru.
 Lean 4.35, только core: без `sorry`, без `native_decide`, без своих аксиом.
 
+## Практическое использование
+
+Сценарии и команды — [docs/USAGE.md](docs/USAGE.md): проверка черновика закона
+(`tools/rulaw.py check draft.txt --act tk`, exit 1 при доказанных дефектах),
+проверка ссылки (`show`/`status`/`refs`), обозреватель дефектов
+(`results/index.html`), машинный граф положений и ссылок (`data/provisions.jsonl`,
+`data/refs.jsonl`) для разработчиков/MCP.
+
 ## Сборка
 
 ```
