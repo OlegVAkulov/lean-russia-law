@@ -2,6 +2,7 @@
 build/
 data/raw/
 data/cache/
+data/fz_cache/
 _lean/
 _lean.zip
 tools/_*.py

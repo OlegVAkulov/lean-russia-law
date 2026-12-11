@@ -121,7 +121,7 @@ def parse_paras(html: str):
     return out, order
 
 
-ARTICLE_RE = re.compile(r"^Статья\s+([0-9]+(?:\.[0-9]+)*(?:-[0-9]+)?|[0-9]+[⁰¹²³⁴⁵⁶⁷⁸⁹]+)\b\s*\.?\s*(.*)$")
+ARTICLE_RE = re.compile(r'^[\"«]?\s*Статья\s+([0-9]+(?:\.[0-9]+)*(?:-[0-9]+)?|[0-9]+[⁰¹²³⁴⁵⁶⁷⁸⁹]+)\b\s*\.?\s*(.*)$')
 REPEALED_RE = re.compile(r"утратила силу|утратил силу|признана утратившей силу", re.I)
 
 
@@ -194,6 +194,7 @@ def build_act(act_id: str, doc: dict, card: dict, html: str, units: list, rdk_ov
             "html_sha256": hashlib.sha256(html.encode("utf-8")).hexdigest(),
             "text_sha256": hashlib.sha256("\n".join(paras[p]["text"] for p in order).encode("utf-8")).hexdigest(),
             "units": "portal" if had_units else "synthesized-from-text",
+            "act_name": card.get("name"), "adoption": card.get("adoption"),
             "card_url": f"http://ips.pravo.gov.ru/api/ips/legislation/document_card.json?hash={doc['hash']}"}
     articles = []
     # unit order in the portal tree is not always document order (КоАП): sort by paragraph position
@@ -218,6 +219,8 @@ def build_act(act_id: str, doc: dict, card: dict, html: str, units: list, rdk_ov
         hm = ARTICLE_RE.match(paras[au["np"]]["text"]) if au.get("np") in paras else None
         if hm:
             num, title = norm_num(hm.group(1)), clean(hm.group(2))
+        if not re.fullmatch(r"[0-9]+(?:\.[0-9]+)*(?:-[0-9]+)?", num):
+            continue  # portal unit without a usable article number (e.g. quoted inserted heading)
         # subdivisions: units strictly inside this article span, by paragraph position
         subs = []
         stack = []  # (lvl, path)
@@ -274,8 +277,8 @@ def find_doc(act_id, number, date, name_part):
     return found[0]
 
 
-def parse_one(act_id, number, date, name_part, out, quiet=False):
-    doc = find_doc(act_id, number, date, name_part)
+def parse_one(act_id, number, date, name_part, out, quiet=False, doc_override=None):
+    doc = doc_override or find_doc(act_id, number, date, name_part)
     card = ips_card(hash_=doc["hash"])
     rdk = card.get("actualrdk")
     units = ips_content(doc["hash"], rdk)

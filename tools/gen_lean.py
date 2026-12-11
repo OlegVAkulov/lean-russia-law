@@ -61,6 +61,27 @@ ACTS = {  # act_id -> (Pascal module name, citation name in genitive)
 }
 KIND_RU = {"часть": "часть", "пункт": "пункт", "подпункт": "подпункт", "абзац": "абзац"}
 
+_DYN = {}
+
+
+def act_info(act):
+    return ACTS[act] if act in ACTS else _DYN[act]
+
+
+def register_dyn(corpus):
+    """Dynamic act entries (федеральные законы из манифеста): module + citation
+    derived from the act's own card metadata recorded in build/*.jsonl source."""
+    for act, arts in corpus.items():
+        if act in ACTS or act in _DYN:
+            continue
+        mod = act[0].upper() + act[1:]
+        first = next(iter(arts.values()), None) if arts else None
+        src = first.get("source", {}) if first else {}
+        name = (src.get("act_name") or "").strip()
+        kindword = "Федерального конституционного закона" if act.startswith("fkz") else "Федерального закона"
+        cit = f"{kindword} «{name}»" if name else f"{kindword} ({src.get('adoption') or act})"
+        _DYN[act] = (mod, cit)
+
 
 def lean_str(s: str) -> str:
     out = []
@@ -166,7 +187,7 @@ def seg_phrase(art):
 
 
 def citation(act_id, art):
-    name = ACTS[act_id][1]
+    name = act_info(act_id)[1]
     seg = seg_phrase({**art, "_path": art.get("_path", "")})
     return f"статья {art['num']} {name}" + (f", {seg}" if seg else "")
 
@@ -177,6 +198,7 @@ def prov_id(act, num, path=""):
 
 class Gen:
     def __init__(self, corpus):
+        register_dyn(corpus)
         self.corpus = corpus
         self.faults = []       # dicts for results + lean emission
         self.candidates = []
@@ -190,7 +212,7 @@ class Gen:
         return f"⟨{lean_str(prov_id(act, art['num']))}, .{art['status']}, [{subs}]⟩"
 
     def write_structure(self, act, arts_sorted):
-        mod, _ = ACTS[act]
+        mod, _ = act_info(act)
         pfx = f"/ru/{act}/s"
         chunks = [arts_sorted[i:i + CHUNK] for i in range(0, len(arts_sorted), CHUNK)] or [[]]
         parts_meta = []
@@ -231,7 +253,7 @@ class Gen:
         return parts_meta
 
     def sec_name(self, act, num):
-        mod, _ = ACTS[act]
+        mod, _ = act_info(act)
         return f"RuLaw.Structure.{mod}.«s{num}»"
 
     def loc(self, act, art, path):
@@ -400,7 +422,7 @@ class Gen:
         def chunk_import(a_id, num):
             arts = self.sorted_arts[a_id]
             idx = [a["num"] for a in arts].index(num)
-            return f"RuLaw.Structure.{ACTS[a_id][0]}.S{idx // CHUNK}"
+            return f"RuLaw.Structure.{act_info(a_id)[0]}.S{idx // CHUNK}"
         imps = sorted({f"import {chunk_import(act, sa['num'])}" for sa, sp, da, dart, dp, _w in uniq} |
                       {f"import {chunk_import(da, dart['num'])}" for sa, sp, da, dart, dp, _w in uniq})
         lines = ["import RuLaw.Kernel.Basic"] + imps + ["", "namespace RuLaw", "open RuLaw", "",
@@ -408,7 +430,7 @@ class Gen:
                  f"noncomputable def refs_{act} : List Ref := [" +
                  ", ".join(f"⟨{self.loc(act, sa, sp)}, {self.loc(da, dart, dp)}⟩" for sa, sp, da, dart, dp, _w in uniq) + "]",
                  f"theorem refs_{act}_ok : refs_{act}.all Ref.ok = true := by decide +kernel", "", "end RuLaw"]
-        mod = ACTS[act][0]
+        mod = act_info(act)[0]
         p = ROOT / "RuLaw" / "Refs" / f"{mod}.lean"
         p.parent.mkdir(parents=True, exist_ok=True)
         p.write_text("\n".join(lines) + "\n", encoding="utf-8")
@@ -419,20 +441,20 @@ class Gen:
         def chunk_import(a_id, num):
             arts = self.sorted_arts[a_id]
             idx = [a["num"] for a in arts].index(num)
-            return f"RuLaw.Structure.{ACTS[a_id][0]}.S{idx // CHUNK}"
+            return f"RuLaw.Structure.{act_info(a_id)[0]}.S{idx // CHUNK}"
         imps = {"import RuLaw.Kernel.Fault"}
         for f in fs:
             imps.add(f"import {chunk_import(act, f['src_num'])}")
             # target act index / sec may be needed
             ev = f["evidence_lean"]
-            for da in ACTS:
-                if f"{da}Index" in ev or f"RuLaw.Structure.{ACTS[da][0]}" in ev:
-                    imps.add(f"import RuLaw.Structure.{ACTS[da][0]}")
+            for da in {**ACTS, **_DYN}:
+                if f"{da}Index" in ev or f"RuLaw.Structure.{act_info(da)[0]}" in ev:
+                    imps.add(f"import RuLaw.Structure.{act_info(da)[0]}")
                     if f"{da}Index" in ev:
                         imps.add(f"import {chunk_import(da, da and sorted(self.corpus[da])[0])}") if False else None
             dm = re.search(r"RuLaw\.Structure\.(\w+)\.«s", ev)
             if dm:
-                for da, (md, _) in ACTS.items():
+                for da, (md, _) in {**ACTS, **_DYN}.items():
                     if md == dm.group(1):
                         # find target num from evidence sec name
                         nm = re.search(r"«s([0-9][0-9.\-]*)»", ev)
@@ -449,9 +471,9 @@ class Gen:
             if f["counted"]:
                 lines.append(f"theorem f_{f['id']}_counted : f_{f['id']}.counted := rfl")
             f["lean_decl"] = f"f_{f['id']}"
-            f["lean_file"] = f"RuLaw/Faults/{ACTS[act][0]}.lean"
+            f["lean_file"] = f"RuLaw/Faults/{act_info(act)[0]}.lean"
         lines += ["", "end RuLaw"]
-        p = ROOT / "RuLaw" / "Faults" / f"{ACTS[act][0]}.lean"
+        p = ROOT / "RuLaw" / "Faults" / f"{act_info(act)[0]}.lean"
         p.parent.mkdir(parents=True, exist_ok=True)
         p.write_text("\n".join(lines) + "\n", encoding="utf-8")
         return len(fs)
@@ -524,7 +546,13 @@ class Gen:
 
 
 def main():
-    paths = sys.argv[1:]
+    paths = []
+    for a in sys.argv[1:]:
+        if a == "@build":
+            import glob as _glob
+            paths += sorted(_glob.glob("build/**/*.jsonl", recursive=True))
+        else:
+            paths.append(a)
     corpus = load_corpus(paths)
     gen = Gen(corpus)
     gen.sorted_arts = {}
@@ -547,7 +575,7 @@ def main():
     # aggregators
     agg = ["import RuLaw.Kernel.Basic", "import RuLaw.Kernel.Index", "import RuLaw.Kernel.Norm", "import RuLaw.Kernel.Fault"]
     for act in corpus:
-        mod = ACTS[act][0]
+        mod = act_info(act)[0]
         agg.append(f"import RuLaw.Structure.{mod}")
         agg.append(f"import RuLaw.Refs.{mod}")
         agg.append(f"import RuLaw.Faults.{mod}")

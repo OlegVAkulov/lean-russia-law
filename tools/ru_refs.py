@@ -263,6 +263,13 @@ def resolve(raw, corpus, src_act):
     act = raw["act"] or "SELF"
     if act == "SELF":
         act = src_act
+    if act not in corpus and "@" in act:  # requisites fz-206@21.07.2014 -> corpus id fz206 / fz206y2014
+        kindnum, date = act.split("@", 1)
+        kind, num = kindnum.split("-", 1)
+        for cand in (f"{kind}{num}", f"{kind}{num}y{date[-4:]}"):
+            if cand in corpus:
+                act = cand
+                break
     if act not in corpus:
         return "candidate", {"reason": f"акт вне корпуса: {act}", "dst_act": act}
     num = raw["art"] or raw["src_num"]

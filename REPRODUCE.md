@@ -37,9 +37,16 @@ python tools/ru_parse.py --manifest data/codes_manifest.json   # все коде
 python tools/ru_parse.py fz206 206-ФЗ 21.07.2014 "О карантине растений"                    build/fz206.jsonl
 python tools/ru_parse.py fz29  29-ФЗ  02.01.2000 "О качестве и безопасности пищевых продуктов" build/fz29.jsonl
 python tools/ru_parse.py fz311 311-ФЗ 27.11.2010 "О таможенном регулировании в Российской Федерации" build/fz311.jsonl
-python tools/gen_lean.py build/*.jsonl   # (явный список файлов — в README/коммите сборки)
+python tools/gen_lean.py '@build'        # все build/**/*.jsonl (в кавычках для PowerShell)
 python tools/export_site.py
 lake build
+```
+
+Все действующие ФЗ/ФКЗ перечисляются метаданными (без текстов) по годам:
+
+```
+python tools/fz_manifest.py 1994 2026    # -> data/fz_manifest.json (11 577 актов), кэш по годам resumable
+python tools/parse_fz_slice.py --year 2026 --limit 60   # срез в build/fz/<act>.jsonl, пропуски 502 — повторным запуском
 ```
 
 Манифест кодексов (`data/codes_manifest.json`) — реквизиты (номер, дата) каждого
